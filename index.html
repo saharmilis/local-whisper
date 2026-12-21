@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="local-whisper-mac" content="1">
+<title>Local Whisper</title>
+<style>
+  :root { color-scheme:dark; font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; background:#10151a; color:#f3fbfa; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:1.5rem; background:radial-gradient(ellipse at 50% 25%,#203d40,transparent 65%); }
+  main { width:min(100%,34rem); padding:clamp(1.4rem,5vw,2.5rem); text-align:center; background:#18252be8; border:1px solid #ffffff27; border-radius:1.5rem; box-shadow:0 24px 70px #0006,inset 0 1px #ffffff12; }
+  h1 { margin:0; font-size:1.8rem; letter-spacing:-.035em; }
+  p, summary { color:#c1d0d3; }
+  a { color:#bafde9; }
+  button { font:inherit; cursor:pointer; color:inherit; background:#ffffff14; border:1px solid #ffffff38; border-radius:.7rem; padding:.65rem 1rem; }
+  button:disabled { cursor:default; opacity:.65; }
+  :focus-visible { outline:2px solid #8cf4d8; outline-offset:4px; }
+  #mic { --level:0; width:5.5rem; height:5.5rem; margin:1.5rem auto .5rem; border-radius:50%; display:grid; place-items:center; color:#bafde9; background:linear-gradient(145deg,#39696a,#20373f); border-color:#8cf4d877; }
+  #mic[data-recording] { box-shadow:0 0 0 calc(5px + 14px * var(--level)) #8cf4d834; }
+  #mic svg { width:2rem; height:2rem; }
+  #mic .stop, #mic[data-recording] .start { display:none; }
+  #mic[data-recording] .stop { display:block; }
+  details { margin-top:1rem; }
+  summary { cursor:pointer; }
+  textarea { width:100%; margin:.5rem 0; border:1px solid #ffffff27; border-radius:.7rem; padding:.75rem; background:#0e181d; color:inherit; font:inherit; resize:vertical; }
+  #result { margin-top:1.25rem; text-align:left; }
+  @media(prefers-reduced-motion:reduce) { #mic[data-recording] { box-shadow:0 0 0 4px #8cf4d850; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Local Whisper</h1>
+  <section id="setup" hidden>
+    <p>Copy the command and paste it into Terminal. Press Return if prompted. Keep Terminal open while you use Local Whisper.</p>
+    <button id="copySetup">Copy setup command</button>
+    <details id="manual"><summary>View command</summary><textarea id="command" rows="2" readonly aria-label="Setup command"></textarea></details>
+    <p id="setupStatus" role="status"></p>
+  </section>
+  <section id="app" hidden>
+    <button id="mic" aria-label="Record">
+      <svg class="start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
+      <svg class="stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+    </button>
+    <p id="status" role="status">Tap to record</p>
+    <button id="retry" hidden>Retry transcription</button>
+    <section id="result" hidden>
+      <label for="transcript">Transcript</label>
+      <textarea id="transcript" rows="5" readonly dir="auto"></textarea>
+      <button id="copyText">Copy transcript</button>
+    </section>
+  </section>
+  <details id="uninstall">
+    <summary>Uninstall Local Whisper</summary>
+    <p>Press Control+C in the Terminal window running Local Whisper, then run this command. It removes the engine, model, and cache. Keep the downloaded HTML if you want to install again.</p>
+    <textarea id="removeCommand" rows="2" readonly aria-label="Uninstall command">/bin/rm -rf -- "$HOME/Library/Application Support/Local Whisper"</textarea>
+    <button id="copyRemove">Copy uninstall command</button>
+    <p id="removeStatus" role="status"></p>
+  </details>
+</main>
+<script type="text/plain" id="setupScript">
+# BEGIN LOCAL WHISPER SETUP
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+[[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || { echo "This version requires an Apple Silicon Mac."; exit 1; }
+[[ -f "$1" ]] || { echo "Open the downloaded HTML file and copy the command again."; exit 1; }
+root="$HOME/Library/Application Support/Local Whisper"
+url=http://127.0.0.1:9932
+server="$root/engine/bin/whisper-server"
+model="$root/ggml-large-v3-turbo.bin"
+mkdir -p "$root/site"
+if [[ ! "$1" -ef "$root/site/index.html" ]]; then cp "$1" "$root/site/index.html"; fi
+
+ready() {
+    curl -fsS --max-time 1 "$url/health" 2>/dev/null | grep -F '"status":"ok"' >/dev/null &&
+        curl -fsS --max-time 1 "$url/" 2>/dev/null | grep -F 'name="local-whisper-mac"' >/dev/null
+}
+if ready; then echo "Ready. Return to the Local Whisper page."; exit; fi
+
+if [[ ! -x "$server" ]]; then
+    echo "Installing the speech engine…"
+    channel=https://conda.anaconda.org/conda-forge
+    if [[ ! -x "$root/bin/micromamba" ]]; then
+        curl -fsSL --retry 2 "$channel/osx-arm64/micromamba-2.9.0-0.tar.bz2" -o "$root/micromamba.tar.bz2"
+        tar -xjf "$root/micromamba.tar.bz2" -C "$root" bin/micromamba
+    fi
+    MAMBA_ROOT_PREFIX="$root/packages" CONDA_PKGS_DIRS="$root/packages/pkgs" \
+        "$root/bin/micromamba" --no-rc create -y -p "$root/engine" --override-channels -c "$channel" 'whisper.cpp=1.9.3=h1b8b2da_0'
+fi
+if [[ ! -f "$model" ]]; then
+    echo "Downloading speech data (1.6 GB, one time)…"
+    curl -fL --progress-bar --retry 2 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin' -o "$model.part"
+    echo "Verifying speech data…"
+    printf '%s  %s\n' 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69 "$model.part" | shasum -a 256 -c
+    mv "$model.part" "$model"
+fi
+
+echo "Starting Local Whisper…"
+"$server" --host 127.0.0.1 --port 9932 --public "$root/site" --model "$model" --language auto >"$root/server.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+for ((i=0; i<120; i++)); do
+    kill -0 "$pid" 2>/dev/null || { tail -n 10 "$root/server.log" >&2; exit 1; }
+    if ready; then
+        echo "Ready. Return to the Local Whisper page and keep Terminal open."
+        wait "$pid"
+        exit
+    fi
+    sleep 1
+done
+echo "Local Whisper did not start. See $root/server.log." >&2
+exit 1
+# END LOCAL WHISPER SETUP
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const address = "http://127.0.0.1:9932";
+const mic = $("mic");
+const isRecorder = location.origin === address;
+let stream, recorder, meter, frame, take;
+let connected;
+
+async function copyText(field) {
+  try {
+    await navigator.clipboard.writeText(field.value);
+    return true;
+  } catch {
+    field.focus();
+    field.select();
+    return document.execCommand("copy");
+  }
+}
+
+$("copyRemove").onclick = async () => {
+  $("removeStatus").textContent = await copyText($("removeCommand"))
+    ? "Copied. Paste into Terminal after stopping Local Whisper."
+    : "Press ⌘C to copy the selected command.";
+};
+
+if (!isRecorder && location.protocol !== "file:") {
+  $("setup").hidden = false;
+  $("copySetup").disabled = true;
+  $("manual").hidden = true;
+  $("setupStatus").textContent = "Download this HTML file and open it from Finder to start setup.";
+} else {
+  $("setup").hidden = false;
+  const quoted = isRecorder
+    ? '"$HOME/Library/Application Support/Local Whisper/site/index.html"'
+    : "'" + decodeURIComponent(location.pathname).replaceAll("'", "'\\''") + "'";
+  if (isRecorder) $("copySetup").textContent = "Copy restart command";
+  $("command").value = "page=" + quoted +
+    '; bash -c "$(sed -n \'/^# BEGIN LOCAL WHISPER SETUP$/,/^# END LOCAL WHISPER SETUP$/p\' "$page")" -- "$page"';
+  $("copySetup").onclick = async () => {
+    $("manual").open = true;
+    const copied = await copyText($("command"));
+    $("manual").open = !copied;
+    $("setupStatus").textContent = copied
+      ? "Copied. Paste into Terminal. If the browser asks for local network access, allow it."
+      : "Press ⌘C to copy the selected command, then paste it into Terminal.";
+  };
+  let missedChecks = 0;
+  async function check() {
+    let ready = false;
+    try {
+      const response = await fetch(address + "/health", { signal: AbortSignal.timeout(1200), cache:"no-store" });
+      ready = response.ok && (await response.json()).status === "ok";
+      if (ready && !connected && !isRecorder) {
+        ready = false;
+        const page = await fetch(address + "/", { signal: AbortSignal.timeout(1200), cache:"no-store" });
+        ready = page.ok && (await page.text()).includes('<meta name="local-whisper-mac"');
+      }
+    } catch { /* The connection will be checked again below. */ }
+    missedChecks = ready ? 0 : missedChecks + 1;
+    if (ready !== connected && (ready || !connected || missedChecks >= 2)) {
+      const stopped = connected;
+      connected = ready;
+      $("setup").hidden = ready;
+      $("app").hidden = !ready;
+      if (!ready) {
+        if (stopped) {
+          $("copySetup").textContent = "Copy restart command";
+          $("setupStatus").textContent = "Whisper stopped. Copy the restart command and paste it into Terminal.";
+        }
+        if (recorder?.state === "recording") {
+          recorder.stop();
+          stopMic();
+        }
+      }
+    }
+    setTimeout(check, 2000);
+  }
+  check();
+}
+
+function status(message, busy = false) {
+  $("status").textContent = message;
+  mic.disabled = busy;
+  $("retry").hidden = busy || !take;
+}
+
+function stopMic() {
+  cancelAnimationFrame(frame);
+  mic.removeAttribute("data-recording");
+  mic.setAttribute("aria-label", "Record");
+  stream?.getTracks().forEach(track => track.stop());
+  stream = undefined;
+  meter?.close().catch(() => {});
+  meter = undefined;
+}
+
+function showLevel() {
+  const analyser = meter.createAnalyser();
+  meter.createMediaStreamSource(stream).connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  function draw() {
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((total, sample) => total + sample * sample, 0) / samples.length);
+    mic.style.setProperty("--level", Math.min(rms * 8, 1));
+    frame = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+mic.onclick = async () => {
+  if (recorder?.state === "recording") {
+    status("Preparing audio…", true);
+    recorder.stop();
+    stopMic();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    status("This browser does not allow microphone recording from this file. Try opening it in Chrome.");
+    return;
+  }
+  status("Opening microphone…", true);
+  try {
+    meter = new AudioContext();
+    meter.resume().catch(() => {});
+  } catch { /* The meter is optional. */ }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    if (!connected) {
+      stopMic();
+      status("Tap to record");
+      return;
+    }
+    recorder = new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    recorder.onerror = () => {
+      recorder.onstop = null;
+      stopMic();
+      status("Recording was interrupted. Tap to try again.");
+    };
+    recorder.onstop = async () => {
+      stopMic();
+      status("Preparing audio…", true);
+      try {
+        take = await wav(new Blob(chunks, { type:recorder.mimeType }));
+      } catch {
+        status("Could not read the recording. Tap to try again.");
+        return;
+      }
+      await transcribe();
+    };
+    recorder.start();
+    take = undefined;
+    mic.setAttribute("data-recording", "");
+    mic.setAttribute("aria-label", "Stop recording");
+    status("Recording. Tap to stop.");
+    if (meter) {
+      try { showLevel(); } catch { /* Recording can continue without the meter. */ }
+    }
+  } catch (error) {
+    stopMic();
+    status(error.name === "NotAllowedError"
+      ? "Allow microphone access in your browser, then tap to record."
+      : "Could not open the microphone. Tap to try again.");
+  }
+};
+
+async function wav(blob) {
+  const rate = 16000;
+  const decoded = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await blob.arrayBuffer());
+  const channels = Array.from({ length:decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i));
+  const size = decoded.length * 2;
+  const bytes = new Uint8Array(44 + size);
+  const header = new DataView(bytes.buffer);
+  for (const [offset, text] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"data"]]) {
+    bytes.set(new TextEncoder().encode(text), offset);
+  }
+  header.setUint32(4, 36 + size, true);
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true);
+  header.setUint32(28, rate * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  header.setUint32(40, size, true);
+  for (let i = 0; i < decoded.length; i++) {
+    const sample = channels.reduce((sum, channel) => sum + channel[i], 0) / channels.length;
+    header.setInt16(44 + 2 * i, Math.round(Math.max(-1, Math.min(1, sample)) * 32767), true);
+  }
+  return new Blob([bytes], { type:"audio/wav" });
+}
+
+async function transcribe() {
+  if (!connected) {
+    status("Recording saved in this tab. Retry transcription when ready.");
+    return;
+  }
+  status("Transcribing…", true);
+  const form = new FormData();
+  form.append("file", take, "recording.wav");
+  form.append("response_format", "json");
+  try {
+    const response = await fetch(address + "/inference", { method:"POST", body:form });
+    if (!response.ok) throw new Error("Transcription failed");
+    const text = (await response.json()).text.trim();
+    take = undefined;
+    if (!text) { status("No speech recognized. Tap to record again."); return; }
+    $("transcript").value = text;
+    $("result").hidden = false;
+    status("Transcript ready");
+  } catch {
+    status("Could not transcribe. Retry this recording.");
+  }
+}
+
+$("retry").onclick = transcribe;
+$("copyText").onclick = async () => status(await copyText($("transcript")) ? "Transcript copied" : "Press ⌘C to copy the selected text.");
+window.addEventListener("pagehide", stopMic);
+</script>
+</body>
+</html>
