@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="local-whisper-mac" content="1">
 <title>Local Whisper</title>
 <style>
   :root { color-scheme:dark; font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; background:#10151a; color:#f3fbfa; }
@@ -59,21 +58,18 @@
   </details>
 </main>
 <script type="text/plain" id="setupScript">
-# BEGIN LOCAL WHISPER SETUP
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || { echo "This version requires an Apple Silicon Mac."; exit 1; }
-[[ -f "$1" ]] || { echo "Open the downloaded HTML file and copy the command again."; exit 1; }
 root="$HOME/Library/Application Support/Local Whisper"
 url=http://127.0.0.1:9932
 server="$root/engine/bin/whisper-server"
 model="$root/ggml-large-v3-turbo.bin"
-mkdir -p "$root/site"
-if [[ ! "$1" -ef "$root/site/index.html" ]]; then cp "$1" "$root/site/index.html"; fi
+mkdir -p "$root"
+cd "$root"
 
 ready() {
-    curl -fsS --max-time 1 "$url/health" 2>/dev/null | grep -F '"status":"ok"' >/dev/null &&
-        curl -fsS --max-time 1 "$url/" 2>/dev/null | grep -F 'name="local-whisper-mac"' >/dev/null
+    curl -fsS --max-time 1 "$url/health" 2>/dev/null | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'
 }
 if ready; then echo "Ready. Return to the Local Whisper page."; exit; fi
 
@@ -96,7 +92,7 @@ if [[ ! -f "$model" ]]; then
 fi
 
 echo "Starting Local Whisper…"
-"$server" --host 127.0.0.1 --port 9932 --public "$root/site" --model "$model" --language auto >"$root/server.log" 2>&1 &
+"$server" --host 127.0.0.1 --port 9932 --model "$model" --language auto >"$root/server.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 trap 'exit 130' INT
@@ -113,13 +109,11 @@ for ((i=0; i<120; i++)); do
 done
 echo "Local Whisper did not start. See $root/server.log." >&2
 exit 1
-# END LOCAL WHISPER SETUP
 </script>
 <script>
 const $ = id => document.getElementById(id);
 const address = "http://127.0.0.1:9932";
 const mic = $("mic");
-const isRecorder = location.origin === address;
 let stream, recorder, meter, frame, take;
 let connected;
 
@@ -140,19 +134,15 @@ $("copyRemove").onclick = async () => {
     : "Press ⌘C to copy the selected command.";
 };
 
-if (!isRecorder && location.protocol !== "file:") {
+if (location.origin !== address && !["https:", "file:"].includes(location.protocol)) {
   $("setup").hidden = false;
   $("copySetup").disabled = true;
   $("manual").hidden = true;
-  $("setupStatus").textContent = "Download this HTML file and open it from Finder to start setup.";
+  $("setupStatus").textContent = "Open this page over HTTPS or download it and open it from Finder.";
 } else {
   $("setup").hidden = false;
-  const quoted = isRecorder
-    ? '"$HOME/Library/Application Support/Local Whisper/site/index.html"'
-    : "'" + decodeURIComponent(location.pathname).replaceAll("'", "'\\''") + "'";
-  if (isRecorder) $("copySetup").textContent = "Copy restart command";
-  $("command").value = "page=" + quoted +
-    '; bash -c "$(sed -n \'/^# BEGIN LOCAL WHISPER SETUP$/,/^# END LOCAL WHISPER SETUP$/p\' "$page")" -- "$page"';
+  $("command").value = "bash <<'LOCAL_WHISPER_SETUP'\n" +
+    $("setupScript").textContent.trim() + "\nLOCAL_WHISPER_SETUP\n";
   $("copySetup").onclick = async () => {
     $("manual").open = true;
     const copied = await copyText($("command"));
@@ -167,11 +157,6 @@ if (!isRecorder && location.protocol !== "file:") {
     try {
       const response = await fetch(address + "/health", { signal: AbortSignal.timeout(1200), cache:"no-store" });
       ready = response.ok && (await response.json()).status === "ok";
-      if (ready && !connected && !isRecorder) {
-        ready = false;
-        const page = await fetch(address + "/", { signal: AbortSignal.timeout(1200), cache:"no-store" });
-        ready = page.ok && (await page.text()).includes('<meta name="local-whisper-mac"');
-      }
     } catch { /* The connection will be checked again below. */ }
     missedChecks = ready ? 0 : missedChecks + 1;
     if (ready !== connected && (ready || !connected || missedChecks >= 2)) {
