@@ -4,69 +4,267 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local Whisper</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='9' fill='%23303f5c' stroke='%239eb9ec'/%3E%3Cpath d='M7 15v2m3-5v8m3-12v16m3-18v20m3-18v16m3-12v8m3-5v2' stroke='%23e0ecff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-  :root { color-scheme:dark; font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; background:#10151a; color:#f3fbfa; }
+  :root {
+    color-scheme:dark;
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    color:#f4f6fe;
+    background:#08090c;
+    --muted:#a9b2c7;
+    --edge:#d6e1ff23;
+    --blue:#a9c7ff;
+    --glass:linear-gradient(155deg,#202632dc 0%,#151821e8 46%,#101219ef 100%);
+  }
   * { box-sizing:border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:1.5rem; background:radial-gradient(ellipse at 50% 25%,#203d40,transparent 65%); }
-  main { width:min(100%,34rem); padding:clamp(1.4rem,5vw,2.5rem); text-align:center; background:#18252be8; border:1px solid #ffffff27; border-radius:1.5rem; box-shadow:0 24px 70px #0006,inset 0 1px #ffffff12; }
-  h1 { margin:0; font-size:1.8rem; letter-spacing:-.035em; }
-  p, summary { color:#c1d0d3; }
-  a { color:#bafde9; }
-  button { font:inherit; cursor:pointer; color:inherit; background:#ffffff14; border:1px solid #ffffff38; border-radius:.7rem; padding:.65rem 1rem; }
-  button:disabled { cursor:default; opacity:.65; }
-  :focus-visible { outline:2px solid #8cf4d8; outline-offset:4px; }
-  #mic { --level:0; width:5.5rem; height:5.5rem; margin:1.5rem auto .5rem; border-radius:50%; display:grid; place-items:center; color:#bafde9; background:linear-gradient(145deg,#39696a,#20373f); border-color:#8cf4d877; }
-  #mic[data-recording] { box-shadow:0 0 0 calc(5px + 14px * var(--level)) #8cf4d834; }
-  #mic svg { width:2rem; height:2rem; }
-  #mic .stop, #mic[data-recording] .start { display:none; }
+  [hidden] { display:none !important; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  body {
+    margin:0; min-height:100svh; display:grid; place-items:center; padding:clamp(1rem,4vw,2.5rem);
+    background:radial-gradient(ellipse at 14% 6%,#33405a95,transparent 48%),
+      radial-gradient(ellipse at 86% 87%,#25203c85,transparent 52%),
+      linear-gradient(142deg,#1b2334 0%,#090c13 33%,#141923 54%,#08090e 79%);
+  }
+  .ambient { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; opacity:.72; }
+  main { position:relative; width:min(100%,31rem); }
+  main:has(#app:not([hidden])) { align-self:start; margin-top:clamp(.25rem,7vh,4rem); }
+  h1,h2,p { margin:0; }
+  header { display:flex; align-items:center; justify-content:center; gap:.7rem; margin-bottom:1.25rem; }
+  h1 { font-size:1.06rem; letter-spacing:-.03em; }
+  h2 { font-size:clamp(1.65rem,5vw,2rem); line-height:1.12; letter-spacing:-.05em; }
+  p,summary { color:var(--muted); }
+  .mark {
+    width:2.3rem; height:2.3rem; display:grid; place-items:center; border-radius:.73rem;
+    color:#e0ecff; border:1px solid #bdd5ff66;
+    background:linear-gradient(150deg,#9db4f690,#3c507ab3 48%,#28344c);
+    box-shadow:0 4px 13px #0006,inset 0 1px #e9f1ff85,inset 0 -4px 8px #17254585;
+  }
+  .mark svg { width:1.25rem; height:1.25rem; }
+  .panel {
+    padding:clamp(1.2rem,5vw,2rem); border:1px solid var(--edge); border-radius:1.65rem;
+    background:var(--glass); box-shadow:0 24px 64px #0008,inset 0 1px #fff2,inset 0 -1px #adc3ff1a;
+    backdrop-filter:blur(12px);
+  }
+  #setup h2 { text-align:center; }
+  #device {
+    display:flex; justify-content:center; align-items:center; gap:.42rem;
+    margin:.7rem 0 1.4rem; color:var(--muted); font-size:.81rem;
+  }
+  #device[data-detected]::before {
+    content:"✓"; display:grid; place-items:center; width:1rem; height:1rem;
+    border-radius:50%; color:#b3efd9; background:#89e7bf24; font-size:.67rem;
+  }
+  .instructions { list-style:none; counter-reset:step; margin:0 0 1.15rem; padding:0; }
+  .instructions li { counter-increment:step; display:grid; grid-template-columns:1.75rem 1fr; column-gap:.7rem; padding:.58rem 0; }
+  .instructions li::before {
+    content:counter(step); grid-row:span 2; display:grid; place-items:center;
+    width:1.65rem; height:1.65rem; border-radius:50%; border:1px solid var(--edge);
+    background:#d0dfff0c; color:#d9e5ff; font-size:.77rem; font-weight:650;
+  }
+  .instructions strong { font-size:.92rem; font-weight:650; }
+  .instructions p { font-size:.82rem; margin-top:.08rem; }
+  kbd { font:inherit; color:#dfe9ff; white-space:nowrap; }
+  button {
+    font:inherit; font-size:.85rem; font-weight:650; cursor:pointer; color:inherit;
+    border:1px solid var(--edge); border-radius:.68rem; padding:.55rem .9rem;
+    background:linear-gradient(160deg,#363e50,#252a38); box-shadow:inset 0 1px #fff2;
+  }
+  button:hover:not(:disabled) { background:#464f65; }
+  button:disabled { cursor:default; opacity:.6; }
+  .copy-button { display:inline-flex; align-items:center; justify-content:center; gap:.45rem; }
+  .copy-icon { display:grid; width:1rem; height:1rem; flex:none; }
+  .copy-icon svg { grid-area:1/1; width:100%; height:100%; transition:opacity .18s,filter .18s,transform .18s; }
+  .copy-icon .copied-icon,.copy-button[data-copied] .copy-glyph { opacity:0; filter:blur(2px); transform:scale(.8); }
+  .copy-button[data-copied] .copied-icon { opacity:1; filter:none; transform:none; animation:confirm .25s ease-out; }
+  @keyframes confirm { 50% { transform:scale(1.18); } }
+  #copySetup {
+    width:100%; min-height:2.8rem; border-color:#d7e7ffb3; color:#111a2e;
+    background:linear-gradient(152deg,#eef5ff,#aecaff);
+    box-shadow:inset 0 1px #fff,0 5px 18px #8eaefa27;
+  }
+  #copySetup:hover { background:#e4efff; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:4px; }
+  @keyframes spin { to { transform:rotate(1turn); } }
+  #setupStatus { font-size:.8rem; margin-top:.65rem; }
+  #setupHelp { margin-top:.8rem; font-size:.78rem; }
+  .steps { list-style:none; margin:.55rem 0 0; padding:0; }
+  .steps li { display:grid; grid-template-columns:1rem 1fr auto; align-items:center; gap:.55rem; padding:.5rem 0; border-bottom:1px solid var(--edge); font-size:.82rem; }
+  .step-icon { display:grid; place-items:center; width:.92rem; height:.92rem; border-radius:50%; border:1px solid #8492af; color:#c4cde2; }
+  .step-icon::before { content:""; width:.21rem; height:.21rem; border-radius:50%; background:currentColor; }
+  [data-step="active"] .step-icon { border-color:#9dbdff45; border-top-color:#c4d7ff; animation:spin .95s linear infinite; }
+  [data-step="active"] .step-icon::before { content:none; }
+  [data-step="done"] .step-icon { background:#86dec52b; border-color:#86dec566; color:#b9f2df; }
+  [data-step="done"] .step-icon::before,[data-step="error"] .step-icon::before { content:"✓"; width:auto; height:auto; background:none; font-size:.64rem; }
+  [data-step="error"] .step-icon::before { content:"!"; }
+  .step-status { color:#c4d6ff; text-align:right; font-size:.77rem; font-weight:650; }
+  #testRetry { margin-top:.7rem; }
+  details { margin-top:.8rem; font-size:.8rem; }
+  summary { cursor:pointer; width:fit-content; }
+  #uninstall { border-top:1px solid var(--edge); padding-top:.7rem; }
+  #uninstall p { margin:.6rem 0; }
+  textarea {
+    display:block; width:100%; border:0; border-radius:.6rem; padding:.65rem .75rem;
+    background:#10131b; color:inherit; font:inherit; resize:vertical;
+  }
+  #manual textarea,#removeCommand { font-family:ui-monospace,monospace; font-size:.76rem; margin-top:.55rem; }
+  #app { text-align:center; }
+  .stage { position:relative; isolation:isolate; display:grid; place-items:center; width:min(100%,15rem); aspect-ratio:1; margin:.3rem auto .15rem; }
+  .stage::before {
+    content:""; z-index:-1; position:absolute; inset:0; border-radius:50%;
+    background:radial-gradient(circle,#4c609157,transparent 69%);
+  }
+  #waveRing { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; color:#90a7d5; }
+  #waveRing path,#waveRing use { fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
+  #waveRing .idle-wave { opacity:.48; }
+  #waveRing .wave-echo { opacity:.3; }
+  #app[data-wave] .idle-wave { opacity:.18; }
+  #app[data-wave="recording"] .idle-wave { opacity:0; }
+  #app[data-wave="recording"] #liveWave { stroke:url(#signalColor); stroke-width:3; }
+  #app[data-wave="recording"] .wave-echo { stroke:#a084ff; opacity:.58; }
+  #app[data-wave="transcribing"] #waveRing { color:#cbbbff; }
+  #mic {
+    position:relative; isolation:isolate; display:grid; place-items:center; width:5.15rem; aspect-ratio:1; padding:0;
+    border-radius:50%; color:#e1ecff; border:1px solid #b9c9f27a;
+    background:radial-gradient(ellipse at 31% 13%,#8094c0,transparent 62%),linear-gradient(155deg,#465575,#222b3e);
+    box-shadow:inset 0 1px #eaf1ff90,inset 0 -6px 13px #131a2f99,0 12px 28px #03061292;
+    transition:transform .24s cubic-bezier(.2,.8,.2,1),box-shadow .24s;
+  }
+  #mic::after {
+    content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
+    background:radial-gradient(circle at var(--light-x, 50%) var(--light-y, 30%),#e2f3ffb0,transparent 56%);
+    opacity:0; transition:opacity .23s;
+  }
+  @media (hover:hover) {
+    #mic:hover:not(:disabled):not([data-recording]) {
+      transform:translateY(-4px) scale(1.09);
+      box-shadow:inset 0 1px #fff9,inset 0 -6px 13px #131a2f99,0 0 0 4px #a6dfff28,0 0 25px #679cda5e,0 16px 28px #02050aab;
+    }
+    #mic:hover:not(:disabled):not([data-recording])::after { opacity:1; }
+  }
+  #mic:active:not(:disabled),#mic:hover:active:not(:disabled) { transform:scale(.95); }
+  #mic[data-recording] { color:#c3fff0; border-color:#9ee7d27a; }
+  #mic svg { width:1.65rem; height:1.65rem; pointer-events:none; }
+  #mic .stop,#mic[data-recording] .start { display:none; }
   #mic[data-recording] .stop { display:block; }
-  details { margin-top:1rem; }
-  summary { cursor:pointer; }
-  textarea { width:100%; margin:.5rem 0; border:1px solid #ffffff27; border-radius:.7rem; padding:.75rem; background:#0e181d; color:inherit; font:inherit; resize:vertical; }
-  #result { margin-top:1.25rem; text-align:left; }
-  .steps { list-style:none; padding:0; text-align:left; }
-  .steps li { display:flex; justify-content:space-between; gap:1rem; padding:.65rem 0; border-bottom:1px solid #ffffff1c; }
-  .steps span { color:#bafde9; text-align:right; font-size:.85rem; }
-  @media(prefers-reduced-motion:reduce) { #mic[data-recording] { box-shadow:0 0 0 4px #8cf4d850; } }
+  #status { font-weight:650; color:#e6edfc; }
+  #status:empty { display:none; }
+  #retry { margin-top:.65rem; }
+  #result {
+    margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--edge); text-align:left;
+    animation:reveal .32s cubic-bezier(.2,.7,.2,1) both;
+  }
+  @keyframes reveal { from { opacity:0; clip-path:inset(0 0 25% 0); transform:translateY(5px); } to { opacity:1; clip-path:inset(0); transform:none; } }
+  .field-top { display:flex; justify-content:space-between; align-items:center; gap:.75rem; margin-bottom:.5rem; }
+  .field-top label { font-size:.86rem; font-weight:650; }
+  .field-top .actions { display:flex; align-items:center; gap:.4rem; }
+  .field-top button { padding:.35rem .68rem; font-size:.76rem; }
+  #playRecording svg { display:block; width:1rem; height:1rem; fill:currentColor; }
+  #playRecording .pause-icon,#playRecording[data-playing] .play-icon { display:none; }
+  #playRecording[data-playing] .pause-icon { display:block; }
+  #recordingDuration,#processingTime { color:var(--muted); font: .75rem ui-monospace,monospace; }
+  #recordingDuration { margin-left:.35rem; }
+  #processingTime { margin-top:.5rem; }
+  #transcript { min-height:7.5rem; padding:.2rem 0; background:transparent; font-size:.95rem; line-height:1.6; }
+  #transcriptFeedback { margin-top:.35rem; font-size:.78rem; }
+  #transcriptFeedback:empty { display:none; }
+  @media (pointer:coarse) { .field-top button { min-width:2.75rem; min-height:2.75rem; } }
+  @media (prefers-reduced-motion:reduce) {
+    .step-icon,#result,.copy-button[data-copied] .copied-icon { animation:none; }
+    .copy-icon svg { transition:none; }
+    #mic,#mic::after { transition:none; }
+    #mic:hover:not(:disabled):not([data-recording]),#mic:active:not(:disabled),#mic:hover:active:not(:disabled) { transform:none; }
+    #mic:hover:not(:disabled):not([data-recording])::after { opacity:0; }
+  }
 </style>
 </head>
 <body>
+<svg class="ambient" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="metal" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#637aaf" stop-opacity="0"/><stop offset=".25" stop-color="#94aeda" stop-opacity=".36"/>
+      <stop offset=".54" stop-color="#4c6490" stop-opacity=".11"/><stop offset=".79" stop-color="#b2a3ec" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#8f9acb" stop-opacity="0"/>
+    </linearGradient>
+    <path id="ribbon" d="M-95 580C148 600 233 224 490 258S781 636 1001 568s313-324 530-290"/>
+    <symbol id="copyGlyph" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="copiedGlyph" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  </defs>
+  <g fill="none" stroke="url(#metal)" stroke-width="1.2">
+    <use href="#ribbon" x="-34" y="-85"/><use href="#ribbon" x="-27" y="-61"/><use href="#ribbon" x="-19" y="-39"/>
+    <use href="#ribbon" x="-10" y="-19"/><use href="#ribbon"/><use href="#ribbon" x="11" y="19"/>
+    <use href="#ribbon" x="23" y="40"/><use href="#ribbon" x="36" y="65"/><use href="#ribbon" x="50" y="94"/>
+  </g>
+</svg>
 <main>
-  <h1>Local Whisper</h1>
-  <p id="device"></p>
-  <section id="setup" hidden>
-    <p>Copy the command and paste it into Terminal. Press Return if prompted. Keep Terminal open while you use Local Whisper.</p>
-    <button id="copySetup">Copy setup command</button>
-    <details id="manual"><summary>View command</summary><textarea id="command" rows="2" readonly aria-label="Setup command"></textarea></details>
-    <p id="setupStatus" role="status"></p>
-    <ol class="steps" aria-label="Setup progress">
-      <li>Connect to your computer <span id="connectStep">Waiting</span></li>
-      <li>Download and prepare Whisper <span id="prepareStep">See Terminal</span></li>
-      <li>Check transcription <span id="testStep">Waiting</span></li>
+  <header>
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 11v2m3-4v6m3-9v12m3-15v18m3-15v12m3-9v6m3-4v2"/></svg>
+    </span>
+    <h1>Local Whisper</h1>
+  </header>
+  <section id="setup" class="panel" aria-labelledby="setup-title" hidden>
+    <h2 id="setup-title">Set up Local Whisper</h2>
+    <p id="device"></p>
+    <ol class="instructions">
+      <li><strong>Open Terminal</strong><p>Press <kbd>⌘ + Space</kbd>, type Terminal, then press Return.</p></li>
+      <li><strong>Copy, paste, and press Return</strong><p>Paste the setup command into Terminal.</p></li>
     </ol>
-    <p id="setupHelp">Terminal shows download and preparation progress. If your browser asks to access other apps and services, allow it to connect to Whisper on your computer.</p>
+    <button id="copySetup" class="copy-button"><span id="copySetupLabel">Copy setup command</span></button>
+    <details id="manual"><summary>View setup command</summary><textarea id="command" rows="3" readonly aria-label="Setup command"></textarea></details>
+    <p id="setupStatus" role="status" hidden></p>
+    <ol id="steps" class="steps" aria-label="Setup progress" aria-live="polite" hidden>
+      <li><span class="step-icon" aria-hidden="true"></span><span>Connect to your computer</span><span id="connectStep" class="step-status">Waiting</span></li>
+      <li><span class="step-icon" aria-hidden="true"></span><span>Download Whisper</span><span id="prepareStep" class="step-status">Waiting</span></li>
+      <li><span class="step-icon" aria-hidden="true"></span><span>Check transcription</span><span id="testStep" class="step-status">Waiting</span></li>
+    </ol>
+    <p id="setupHelp">Terminal shows download progress. If your browser asks to access other apps and services, allow it to connect to Whisper.</p>
     <button id="testRetry" hidden>Try check again</button>
+    <details id="uninstall">
+      <summary>Uninstall Local Whisper</summary>
+      <p>Press Control+C in the Terminal window running Local Whisper, then run this command. It removes the engine, model, and cache. Keep the downloaded HTML if you want to install again.</p>
+      <div class="field-top">
+        <label for="removeCommand">Uninstall command</label>
+        <button id="copyRemove" class="copy-button" aria-label="Copy uninstall command" title="Copy uninstall command"></button>
+      </div>
+      <textarea id="removeCommand" rows="2" readonly>/bin/rm -rf -- "$HOME/Library/Application Support/Local Whisper"</textarea>
+      <p id="removeStatus" role="status"></p>
+    </details>
   </section>
-  <section id="app" hidden>
-    <button id="mic" aria-label="Record">
-      <svg class="start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
-      <svg class="stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-    </button>
+  <section id="app" class="panel" aria-label="Recorder" hidden>
+    <div class="stage">
+      <svg id="waveRing" viewBox="0 0 260 260" aria-hidden="true">
+        <defs><linearGradient id="signalColor" x2="1" y2="1" gradientUnits="objectBoundingBox">
+          <stop stop-color="#a6ffe7"/><stop offset=".53" stop-color="#6ddaff"/><stop offset="1" stop-color="#c2a3ff"/>
+        </linearGradient></defs>
+        <path class="idle-wave" id="idleWave"/>
+        <path class="wave-echo" id="echoWave"/>
+        <path id="liveWave"/>
+      </svg>
+      <button id="mic" aria-label="Record">
+        <svg class="start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
+        <svg class="stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      </button>
+    </div>
     <p id="status" role="status">Tap to record</p>
+    <p id="transcriptAnnouncement" class="sr-only" role="status"></p>
     <button id="retry" hidden>Retry transcription</button>
     <section id="result" hidden>
-      <label for="transcript">Transcript</label>
+      <div class="field-top">
+        <div><label for="transcript">Transcript</label> <span id="recordingDuration"></span></div>
+        <div class="actions">
+          <button id="playRecording" aria-label="Play recording" title="Play recording">
+            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+          </button>
+          <button id="copyText" class="copy-button" aria-label="Copy transcript" title="Copy transcript"></button>
+        </div>
+      </div>
       <textarea id="transcript" rows="5" readonly dir="auto"></textarea>
-      <button id="copyText">Copy transcript</button>
+      <p id="processingTime"></p>
+      <p id="transcriptFeedback" role="status"></p>
+      <audio id="recordingAudio" preload="none"></audio>
     </section>
   </section>
-  <details id="uninstall">
-    <summary>Uninstall Local Whisper</summary>
-    <p>Press Control+C in the Terminal window running Local Whisper, then run this command. It removes the engine, model, and cache. Keep the downloaded HTML if you want to install again.</p>
-    <textarea id="removeCommand" rows="2" readonly aria-label="Uninstall command">/bin/rm -rf -- "$HOME/Library/Application Support/Local Whisper"</textarea>
-    <button id="copyRemove">Copy uninstall command</button>
-    <p id="removeStatus" role="status"></p>
-  </details>
 </main>
 <script type="text/plain" id="setupScript">
 set -euo pipefail
@@ -125,17 +323,17 @@ exit 1
 const $ = id => document.getElementById(id);
 const address = "http://127.0.0.1:9932";
 const mic = $("mic");
+const recordingAudio = $("recordingAudio");
 let stream, recorder, meter, frame, take;
 let connected;
 let transcription;
 let connectionVersion = 0;
-let checking = false;
 let testFailed = false;
 
 const platform = navigator.userAgent || "";
-$("device").textContent = /Macintosh|Mac OS X/.test(platform) && !/iPhone|iPad|iPod/.test(platform)
-  ? "macOS detected · Apple Silicon required"
-  : "Requires an Apple Silicon Mac";
+const macDetected = /Macintosh|Mac OS X/.test(platform) && !/iPhone|iPad|iPod/.test(platform);
+$("device").toggleAttribute("data-detected", macDetected);
+$("device").textContent = macDetected ? "macOS detected" : "Requires an Apple Silicon Mac";
 
 async function testWhisper() {
   // Public-domain JFK speech sample, embedded for offline startup checks.
@@ -154,22 +352,56 @@ async function testWhisper() {
   }
 }
 
-async function copyText(field) {
+for (const button of document.querySelectorAll(".copy-button")) {
+  button.insertAdjacentHTML("afterbegin", `<span class="copy-icon" aria-hidden="true">
+    <svg class="copy-glyph" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#copyGlyph"/></svg>
+    <svg class="copied-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#copiedGlyph"/></svg>
+  </span>`);
+}
+
+async function copyText(field, button) {
+  let copied;
   try {
     await navigator.clipboard.writeText(field.value);
-    return true;
+    copied = true;
   } catch {
     field.focus();
     field.select();
-    try { return document.execCommand("copy"); } catch { return false; }
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
   }
+  if (copied && !button.hasAttribute("data-copied")) {
+    button.setAttribute("data-copied", "");
+    setTimeout(() => button.removeAttribute("data-copied"), 1300);
+  }
+  return copied;
 }
 
 $("copyRemove").onclick = async () => {
-  $("removeStatus").textContent = await copyText($("removeCommand"))
+  $("removeStatus").textContent = await copyText($("removeCommand"), $("copyRemove"))
     ? "Copied. Paste into Terminal after stopping Local Whisper."
     : "Press ⌘C to copy the selected command.";
 };
+
+function showSetupProgress() {
+  $("steps").hidden = false;
+}
+
+function setStep(id, state, label) {
+  const step = $(id);
+  step.parentElement.dataset.step = state;
+  step.textContent = label;
+}
+
+const holdStep = () => new Promise(resolve => setTimeout(resolve, 1000));
+
+function resetSetupProgress() {
+  testFailed = false;
+  $("testRetry").hidden = true;
+  setStep("connectStep", "waiting", "Waiting");
+  setStep("prepareStep", "waiting", "Waiting");
+  setStep("testStep", "waiting", "Waiting");
+  $("setupStatus").hidden = true;
+}
 
 {
   $("setup").hidden = false;
@@ -177,39 +409,46 @@ $("copyRemove").onclick = async () => {
     $("setupScript").textContent.trim() + "\nLOCAL_WHISPER_SETUP\n";
   $("copySetup").onclick = async () => {
     $("manual").open = true;
-    const copied = await copyText($("command"));
+    const copied = await copyText($("command"), $("copySetup"));
     $("manual").open = !copied;
-    $("setupStatus").textContent = copied
-      ? "Copied. Paste into Terminal. If the browser asks for local network access, allow it."
-      : "Press ⌘C to copy the selected command, then paste it into Terminal.";
-    $("connectStep").textContent = "Waiting for Terminal";
+    showSetupProgress();
+    if ($("connectStep").parentElement.dataset.step !== "done") {
+      setStep("connectStep", "active", "Connecting…");
+    }
+    $("setupStatus").hidden = copied;
+    if (!copied) $("setupStatus").textContent = "Press ⌘C to copy the selected command, then paste it into Terminal.";
   };
   $("testRetry").onclick = () => {
     testFailed = false;
     $("testRetry").hidden = true;
+    setStep("testStep", "active", "Checking…");
   };
   let missedChecks = 0;
   async function check() {
-    if (checking) return;
-    checking = true;
     let ready = false;
     try {
       const response = await fetch(address + "/health", { signal: AbortSignal.timeout(1200), cache:"no-store" });
       ready = response.ok && (await response.json()).status === "ok";
     } catch { /* The connection will be checked again below. */ }
+    if (!ready && testFailed) resetSetupProgress();
     if (ready && !connected && !testFailed) {
-      $("connectStep").textContent = "Done";
-      $("prepareStep").textContent = "Ready";
-      $("testStep").textContent = "Checking…";
-      $("setupStatus").textContent = "Checking that Whisper can transcribe.";
+      showSetupProgress();
+      $("setupStatus").hidden = true;
+      if ($("prepareStep").parentElement.dataset.step !== "done") {
+        setStep("connectStep", "done", "Done");
+        await holdStep();
+        setStep("prepareStep", "done", "Done");
+        await holdStep();
+      }
+      setStep("testStep", "active", "Checking…");
       try {
         await testWhisper();
-        $("testStep").textContent = "Done";
+        setStep("testStep", "done", "Done");
+        await holdStep();
       } catch {
         ready = false;
         testFailed = true;
-        $("testStep").textContent = "Could not check";
-        $("setupStatus").textContent = "Whisper is running, but the transcription check failed. Keep Terminal open and try again.";
+        setStep("testStep", "error", "Could not check");
         $("testRetry").hidden = false;
       }
     } else if (testFailed) {
@@ -225,15 +464,15 @@ $("copyRemove").onclick = async () => {
         if (stopped) {
           connectionVersion++;
           transcription?.abort();
+          recordingAudio.pause();
+          resetWave();
           take = undefined;
           $("retry").hidden = true;
           mic.disabled = false;
           $("status").textContent = "Tap to record";
-          testFailed = false;
-          $("connectStep").textContent = "Waiting";
-          $("prepareStep").textContent = "See Terminal";
-          $("testStep").textContent = "Waiting";
-          $("copySetup").textContent = "Copy restart command";
+          resetSetupProgress();
+          $("copySetupLabel").textContent = "Copy restart command";
+          $("setupStatus").hidden = false;
           $("setupStatus").textContent = "Whisper stopped. Copy the restart command and paste it into Terminal.";
         }
         if (recorder?.state === "recording") {
@@ -243,7 +482,6 @@ $("copyRemove").onclick = async () => {
         }
       }
     }
-    checking = false;
     setTimeout(check, 2000);
   }
   check();
@@ -256,7 +494,7 @@ function status(message, busy = false) {
 }
 
 function stopMic() {
-  cancelAnimationFrame(frame);
+  resetWave();
   mic.removeAttribute("data-recording");
   mic.setAttribute("aria-label", "Record");
   stream?.getTracks().forEach(track => track.stop());
@@ -265,17 +503,92 @@ function stopMic() {
   meter = undefined;
 }
 
-function showLevel() {
-  const analyser = meter.createAnalyser();
-  meter.createMediaStreamSource(stream).connect(analyser);
-  const samples = new Float32Array(analyser.fftSize);
-  function draw() {
-    analyser.getFloatTimeDomainData(samples);
-    const rms = Math.sqrt(samples.reduce((total, sample) => total + sample * sample, 0) / samples.length);
-    mic.style.setProperty("--level", Math.min(rms * 8, 1));
-    frame = requestAnimationFrame(draw);
+function resetWave() {
+  cancelAnimationFrame(frame);
+  $("app").removeAttribute("data-wave");
+  $("liveWave").removeAttribute("d");
+  $("echoWave").removeAttribute("d");
+}
+
+const waveDirections = Array.from({ length:72 }, (_, i) => {
+  const angle = i * 2 * Math.PI / 72;
+  return { angle, x:Math.cos(angle), y:Math.sin(angle) };
+});
+
+function ringPath(lengthAt) {
+  const points = waveDirections.map(({ angle, x, y }, i) => {
+    const radius = 75 + lengthAt(angle, i);
+    return { x:130 + x * radius, y:130 + y * radius };
+  });
+  const point = (x, y) => x.toFixed(1) + " " + y.toFixed(1);
+  const midpoint = (a, b) => point((a.x + b.x) / 2, (a.y + b.y) / 2);
+  let path = "M" + midpoint(points[points.length - 1], points[0]);
+  points.forEach((p, i) => {
+    path += "Q" + point(p.x, p.y) + " " + midpoint(p, points[(i + 1) % points.length]);
+  });
+  return path + "Z";
+}
+
+$("idleWave").setAttribute("d", ringPath(angle => 4 + 7 * Math.sin(angle * 3) ** 2));
+
+function animateWave(mode, analyser) {
+  resetWave();
+  $("app").dataset.wave = mode;
+  const wave = $("liveWave");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const samples = analyser && !reducedMotion ? new Float32Array(analyser.fftSize) : null;
+  const segmentCount = waveDirections.length;
+  const levels = new Float32Array(segmentCount);
+  const smoothed = new Float32Array(segmentCount);
+  let lastUpdate = -Infinity;
+
+  function draw(now) {
+    if (now - lastUpdate >= 33) {
+      lastUpdate = now;
+      if (samples) {
+        analyser.getFloatTimeDomainData(samples);
+        for (let i = 0; i < segmentCount; i++) {
+          const start = Math.floor(i * samples.length / segmentCount);
+          const end = Math.floor((i + 1) * samples.length / segmentCount);
+          let energy = 0;
+          for (let j = start; j < end; j++) energy += samples[j] ** 2;
+          levels[i] = Math.sqrt(energy / (end - start));
+        }
+        for (let i = 0; i < segmentCount; i++) {
+          // Blend neighboring angles and frames so speech moves the ring without sharp jumps.
+          let level = levels[i] * 3;
+          for (let offset = 1; offset <= 2; offset++) {
+            level += (3 - offset) * (levels[(i + offset) % segmentCount] +
+              levels[(i + segmentCount - offset) % segmentCount]);
+          }
+          level /= 9;
+          smoothed[i] += (level - smoothed[i]) * (level > smoothed[i] ? .42 : .24);
+        }
+      }
+      const waveHeight = (angle, i, phase) => {
+        const crest = (1 + Math.sin(angle * 5 - now / 145 + phase)) / 2;
+        const swell = (1 + Math.cos(angle * 3 + now / 360 + phase)) / 2;
+        if (!samples) {
+          return 4 + 27 * crest ** 2 * swell;
+        }
+        const level = smoothed[i] / (smoothed[i] + .075);
+        return 4 + level * (8 + 33 * crest ** 2 * (.4 + .6 * swell));
+      };
+      wave.setAttribute("d", ringPath((angle, i) => waveHeight(angle, i, 0)));
+      $("echoWave").setAttribute("d", ringPath((angle, i) => 2 + .77 * waveHeight(angle, i, 1.9)));
+    }
+    if (!reducedMotion) frame = requestAnimationFrame(draw);
   }
-  draw();
+  draw(0);
+}
+
+if (window.matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) {
+  mic.addEventListener("pointermove", event => {
+    if (mic.disabled || mic.hasAttribute("data-recording")) return;
+    const bounds = mic.getBoundingClientRect();
+    mic.style.setProperty("--light-x", (event.clientX - bounds.left) / bounds.width * 100 + "%");
+    mic.style.setProperty("--light-y", (event.clientY - bounds.top) / bounds.height * 100 + "%");
+  });
 }
 
 mic.onclick = async () => {
@@ -290,6 +603,7 @@ mic.onclick = async () => {
     return;
   }
   status("Opening microphone…", true);
+  recordingAudio.pause();
   try {
     meter = new AudioContext();
     meter.resume().catch(() => {});
@@ -325,12 +639,23 @@ mic.onclick = async () => {
       await transcribe();
     };
     recorder.start();
+    if (recordingAudio.hasAttribute("src")) {
+      URL.revokeObjectURL(recordingAudio.src);
+      recordingAudio.removeAttribute("src");
+      recordingAudio.load();
+    }
     take = undefined;
+    $("result").hidden = true;
+    $("transcriptAnnouncement").textContent = "";
     mic.setAttribute("data-recording", "");
     mic.setAttribute("aria-label", "Stop recording");
     status("Recording. Tap to stop.");
     if (meter) {
-      try { showLevel(); } catch { /* Recording can continue without the meter. */ }
+      try {
+        const analyser = meter.createAnalyser();
+        meter.createMediaStreamSource(stream).connect(analyser);
+        animateWave("recording", analyser);
+      } catch { /* Recording can continue without the waveform. */ }
     }
   } catch (error) {
     stopMic();
@@ -371,11 +696,14 @@ async function transcribe() {
     return;
   }
   status("Transcribing…", true);
+  animateWave("transcribing");
   const controller = new AbortController();
   transcription = controller;
   const form = new FormData();
-  form.append("file", take, "recording.wav");
+  const audio = take;
+  form.append("file", audio, "recording.wav");
   form.append("response_format", "json");
+  const startedAt = performance.now();
   try {
     const response = await fetch(address + "/inference", { method:"POST", body:form, signal:controller.signal });
     if (!response.ok) throw new Error("Transcription failed");
@@ -383,19 +711,56 @@ async function transcribe() {
     if (controller.signal.aborted) return;
     take = undefined;
     if (!text) { status("No speech recognized. Tap to record again."); return; }
+    const duration = (audio.size - 44) / 32000;
+    $("recordingDuration").textContent = "(" + (duration < 1 ? duration.toFixed(1) : Math.round(duration)) + "s)";
+    $("processingTime").textContent = "Processed in " + ((performance.now() - startedAt) / 1000).toFixed(2) + "s";
+    recordingAudio.src = URL.createObjectURL(audio);
     $("transcript").value = text;
+    $("transcriptFeedback").textContent = "";
     $("result").hidden = false;
-    status("Transcript ready");
+    $("transcriptAnnouncement").textContent = "Transcription available.";
+    status("");
   } catch {
     if (!controller.signal.aborted) status("Could not transcribe. Retry this recording.");
   } finally {
-    if (transcription === controller) transcription = undefined;
+    if (transcription === controller) {
+      transcription = undefined;
+      resetWave();
+    }
   }
 }
 
 $("retry").onclick = transcribe;
-$("copyText").onclick = async () => status(await copyText($("transcript")) ? "Transcript copied" : "Press ⌘C to copy the selected text.");
-window.addEventListener("pagehide", stopMic);
+$("playRecording").onclick = async () => {
+  if (!recordingAudio.paused) {
+    recordingAudio.pause();
+    return;
+  }
+  try {
+    await recordingAudio.play();
+  } catch {
+    $("transcriptFeedback").textContent = "Could not play this recording.";
+  }
+};
+for (const event of ["play", "pause", "ended"]) {
+  recordingAudio.addEventListener(event, () => {
+    const playing = !recordingAudio.paused && !recordingAudio.ended;
+    const button = $("playRecording");
+    const label = playing ? "Pause recording" : "Play recording";
+    button.toggleAttribute("data-playing", playing);
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  });
+}
+$("copyText").onclick = async () => {
+  const copied = await copyText($("transcript"), $("copyText"));
+  $("transcriptFeedback").textContent = copied ? "" : "Press ⌘C to copy the selected text.";
+  $("transcriptAnnouncement").textContent = copied ? "Copied transcript." : "";
+};
+window.addEventListener("pagehide", () => {
+  recordingAudio.pause();
+  stopMic();
+});
 </script>
 </body>
 </html>
